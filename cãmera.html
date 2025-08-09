@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8" />
+<title>Controle Câmera e Lanterna</title>
+<style>
+  body {
+    font-family: Arial, sans-serif;
+    text-align: center;
+    margin: 20px;
+  }
+  video {
+    width: 300px;
+    height: 200px;
+    background: black;
+  }
+  button {
+    padding: 10px 20px;
+    margin: 10px;
+    font-size: 1.1em;
+  }
+  #status {
+    margin-top: 15px;
+    font-weight: bold;
+  }
+</style>
+</head>
+<body>
+
+<h2>Controle Câmera e Lanterna</h2>
+
+<video id="video" autoplay playsinline></video><br/>
+
+<button id="btnCamera" onclick="toggleCamera()">Ligar Câmera</button>
+<button id="btnLanterna" onclick="toggleLanterna()" disabled>Ligar Lanterna</button>
+
+<div id="status"></div>
+
+<script>
+  let stream = null;
+  let track = null;
+  let lanternaLigada = false;
+  let cameraLigada = false;
+
+  const videoElement = document.getElementById('video');
+  const status = document.getElementById('status');
+  const btnLanterna = document.getElementById('btnLanterna');
+  const btnCamera = document.getElementById('btnCamera');
+
+  async function toggleCamera() {
+    if (!cameraLigada) {
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+        videoElement.srcObject = stream;
+        track = stream.getVideoTracks()[0];
+        cameraLigada = true;
+        btnCamera.textContent = 'Desligar Câmera';
+        status.textContent = 'Câmera ligada.';
+        btnLanterna.disabled = false;
+      } catch (e) {
+        status.textContent = 'Erro ao ligar câmera: ' + e.message;
+      }
+    } else {
+      if (track) track.stop();
+      if (stream) {
+        stream.getTracks().forEach(t => t.stop());
+      }
+      videoElement.srcObject = null;
+      cameraLigada = false;
+      lanternaLigada = false;
+      btnCamera.textContent = 'Ligar Câmera';
+      btnLanterna.textContent = 'Ligar Lanterna';
+      btnLanterna.disabled = true;
+      status.textContent = 'Câmera desligada.';
+    }
+  }
+
+  async function toggleLanterna() {
+    if (!track) {
+      status.textContent = 'Câmera desligada. Ligue a câmera primeiro.';
+      return;
+    }
+    try {
+      const imageCapture = new ImageCapture(track);
+      const capabilities = await imageCapture.getPhotoCapabilities();
+
+      if (!capabilities.torch) {
+        status.textContent = 'Lanterna não suportada neste dispositivo.';
+        return;
+      }
+
+      if (!lanternaLigada) {
+        await track.applyConstraints({ advanced: [{ torch: true }] });
+        lanternaLigada = true;
+        btnLanterna.textContent = 'Desligar Lanterna';
+        status.textContent = 'Lanterna ligada.';
+      } else {
+        await track.applyConstraints({ advanced: [{ torch: false }] });
+        lanternaLigada = false;
+        btnLanterna.textContent = 'Ligar Lanterna';
+        status.textContent = 'Lanterna desligada.';
+      }
+    } catch (err) {
+      status.textContent = 'Erro ao controlar lanterna: ' + err.message;
+    }
+  }
+</script>
+
+</body>
+</html>
