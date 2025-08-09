@@ -2,26 +2,46 @@
 <html lang="pt-BR">
 <head>
 <meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Controle Câmera e Lanterna</title>
+<link rel="manifest" href="manifest.json" />
+<meta name="theme-color" content="#007acc" />
 <style>
   body {
     font-family: Arial, sans-serif;
     text-align: center;
-    margin: 20px;
+    margin: 0;
+    background: #111;
+    color: white;
   }
   video {
-    width: 300px;
-    height: 200px;
+    width: 100%;
+    height: auto;
     background: black;
   }
   button {
-    padding: 10px 20px;
-    margin: 10px;
+    width: 90%;
+    max-width: 400px;
+    padding: 15px;
+    margin: 8px auto;
     font-size: 1.1em;
+    display: block;
+    border: none;
+    border-radius: 8px;
+    background: #2196F3;
+    color: white;
+  }
+  button:disabled {
+    background: gray;
   }
   #status {
-    margin-top: 15px;
+    margin: 10px;
     font-weight: bold;
+  }
+  a.download-link {
+    display: block;
+    margin: 10px;
+    color: #0f0;
   }
 </style>
 </head>
@@ -29,12 +49,141 @@
 
 <h2>Controle Câmera e Lanterna</h2>
 
-<video id="video" autoplay playsinline></video><br/>
+<video id="video" autoplay playsinline></video>
 
 <button id="btnCamera" onclick="toggleCamera()">Ligar Câmera</button>
 <button id="btnLanterna" onclick="toggleLanterna()" disabled>Ligar Lanterna</button>
+<button id="btnFoto" onclick="tirarFoto()" disabled>Tirar Foto</button>
+<button id="btnVideo" onclick="toggleVideo()" disabled>Gravar Vídeo</button>
 
 <div id="status"></div>
+<a id="downloadLink" class="download-link" style="display:none;">Baixar Arquivo</a>
+
+<canvas id="canvas" style="display:none;"></canvas>
+
+<script>
+  let stream = null;
+  let track = null;
+  let lanternaLigada = false;
+  let cameraLigada = false;
+  let gravando = false;
+  let recorder = null;
+  let chunks = [];
+
+  const videoElement = document.getElementById('video');
+  const status = document.getElementById('status');
+  const btnLanterna = document.getElementById('btnLanterna');
+  const btnCamera = document.getElementById('btnCamera');
+  const btnFoto = document.getElementById('btnFoto');
+  const btnVideo = document.getElementById('btnVideo');
+  const downloadLink = document.getElementById('downloadLink');
+  const canvas = document.getElementById('canvas');
+
+  async function toggleCamera() {
+    if (!cameraLigada) {
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" }, audio: true });
+        videoElement.srcObject = stream;
+        track = stream.getVideoTracks()[0];
+        cameraLigada = true;
+        btnCamera.textContent = 'Desligar Câmera';
+        status.textContent = 'Câmera ligada.';
+        btnLanterna.disabled = false;
+        btnFoto.disabled = false;
+        btnVideo.disabled = false;
+      } catch (e) {
+        status.textContent = 'Erro ao ligar câmera: ' + e.message;
+      }
+    } else {
+      pararTudo();
+      status.textContent = 'Câmera desligada.';
+    }
+  }
+
+  function pararTudo() {
+    if (track) track.stop();
+    if (stream) stream.getTracks().forEach(t => t.stop());
+    videoElement.srcObject = null;
+    cameraLigada = false;
+    lanternaLigada = false;
+    btnCamera.textContent = 'Ligar Câmera';
+    btnLanterna.textContent = 'Ligar Lanterna';
+    btnLanterna.disabled = true;
+    btnFoto.disabled = true;
+    btnVideo.disabled = true;
+  }
+
+  async function toggleLanterna() {
+    if (!track) {
+      status.textContent = 'Ligue a câmera primeiro.';
+      return;
+    }
+    try {
+      const imageCapture = new ImageCapture(track);
+      const capabilities = await imageCapture.getPhotoCapabilities();
+      if (!capabilities.torch) {
+        status.textContent = 'Lanterna não suportada neste dispositivo.';
+        return;
+      }
+      await track.applyConstraints({ advanced: [{ torch: !lanternaLigada }] });
+      lanternaLigada = !lanternaLigada;
+      btnLanterna.textContent = lanternaLigada ? 'Desligar Lanterna' : 'Ligar Lanterna';
+      status.textContent = lanternaLigada ? 'Lanterna ligada.' : 'Lanterna desligada.';
+    } catch (err) {
+      status.textContent = 'Erro ao controlar lanterna: ' + err.message;
+    }
+  }
+
+  function tirarFoto() {
+    if (!cameraLigada) return;
+    canvas.width = videoElement.videoWidth;
+    canvas.height = videoElement.videoHeight;
+    canvas.getContext('2d').drawImage(videoElement, 0, 0);
+    const fotoURL = canvas.toDataURL('image/png');
+    downloadLink.href = fotoURL;
+    downloadLink.download = 'foto.png';
+    downloadLink.textContent = 'Baixar Foto';
+    downloadLink.style.display = 'block';
+    status.textContent = 'Foto tirada.';
+  }
+
+  function toggleVideo() {
+    if (!gravando) {
+      if (!cameraLigada) return;
+      recorder = new MediaRecorder(stream);
+      chunks = [];
+      recorder.ondataavailable = e => chunks.push(e.data);
+      recorder.onstop = salvarVideo;
+      recorder.start();
+      gravando = true;
+      btnVideo.textContent = 'Parar Gravação';
+      status.textContent = 'Gravando vídeo...';
+    } else {
+      recorder.stop();
+      gravando = false;
+      btnVideo.textContent = 'Gravar Vídeo';
+    }
+  }
+
+  function salvarVideo() {
+    const blob = new Blob(chunks, { type: 'video/webm' });
+    const url = URL.createObjectURL(blob);
+    downloadLink.href = url;
+    downloadLink.download = 'video.webm';
+    downloadLink.textContent = 'Baixar Vídeo';
+    downloadLink.style.display = 'block';
+    status.textContent = 'Vídeo gravado.';
+  }
+
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('service-worker.js')
+      .then(() => console.log('Service Worker registrado com sucesso'))
+      .catch(err => console.error('Erro ao registrar Service Worker:', err));
+  }
+</script>
+
+</body>
+</html><div id="status"></div>
 
 <script>
   let stream = null;
